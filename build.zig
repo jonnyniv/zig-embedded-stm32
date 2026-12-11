@@ -1,5 +1,8 @@
 const std = @import("std");
 
+const chip_name = "STM32F103";
+const gen_register_path = "src/registers/" ++ chip_name ++ "_regs.zig";
+
 // Although this function looks imperative, note that its job is to
 // declaratively construct a build graph that will be executed by an external
 // runner.
@@ -9,7 +12,7 @@ pub fn build(b: *std.Build) void {
     // what target to build for. Here we do not override the defaults, which
     // means any target is allowed, and the default is native. Other options
     // for restricting supported target set are available.
-    //const target = b.standardTargetOptions(.{});
+    const host_target = b.standardTargetOptions(.{});
     const target = b.resolveTargetQuery(.{
         .cpu_arch = .thumb,
         .os_tag = .freestanding,
@@ -19,8 +22,26 @@ pub fn build(b: *std.Build) void {
 
     const optimize = std.builtin.OptimizeMode.ReleaseSafe;
 
+    const svd4zig_dep = b.dependency("svd4zig", .{
+        .target = host_target,
+    });
+    const svd4zig = b.addExecutable(.{
+        .name = "register_raw.zig",
+        .root_module = svd4zig_dep.module("svd4zig"),
+    });
+    const gen_svd4zig = b.addRunArtifact(svd4zig);
+    gen_svd4zig.addFileArg(b.path("resource/" ++ chip_name ++ ".svd"));
+    const gen_raw = gen_svd4zig.captureStdOut(.{});
+    const gen_fmt = b.addSystemCommand(&.{ b.graph.zig_exe, "fmt", "--stdin" });
+    gen_fmt.setStdIn(.{ .lazy_path = gen_raw });
+    const formatted_file = gen_fmt.captureStdOut(.{ .basename = "registers.zig" });
+    const update_file = b.addUpdateSourceFiles();
+    update_file.addCopyFileToSource(formatted_file, gen_register_path);
+
+    b.step("gen_registers", "Generate register source file from svd").dependOn(&update_file.step);
+
     const register_mod = b.createModule(.{
-        .root_source_file = b.path("src/registers/STM32F103_regs.zig"),
+        .root_source_file = b.path(gen_register_path),
         .target = target,
         .optimize = optimize,
     });
@@ -32,6 +53,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    exe_mod.addAssemblyFile(b.path("src/build/startup_stm32f103xb.s"));
     exe_mod.addImport("registers", register_mod);
 
     const exe_name = "zig_embedded";
@@ -45,7 +67,6 @@ pub fn build(b: *std.Build) void {
     exe.link_data_sections = true;
     exe.link_function_sections = true;
 
-    exe.addAssemblyFile(b.path("src/build/startup_stm32f103xb.s"));
     exe.setLinkerScript(b.path("src/build/STM32F103C8Tx_FLASH.ld"));
 
     exe.entry = .{ .symbol_name = "Reset_Handler" };
@@ -58,7 +79,7 @@ pub fn build(b: *std.Build) void {
 
     // Produce .bin file from .elf
     const bin = b.addObjCopy(exe.getEmittedBin(), .{
-        .format = .bin,
+        .format = .binary,
     });
     bin.step.dependOn(&exe.step);
     const copy_bin = b.addInstallBinFile(bin.getOutput(), exe_name ++ ".bin");
@@ -74,9 +95,9 @@ pub fn build(b: *std.Build) void {
         "st-flash",
         "--reset",
         "write",
-        b.getInstallPath(copy_bin.dir, copy_bin.dest_rel_path),
-        "0x08000000",
     });
+    run_flash.addFileArg(copy_bin.source);
+    run_flash.addArg("0x08000000");
     run_flash.step.dependOn(&copy_bin.step);
     b.step("flash", "Flash to microcontroller").dependOn(&run_flash.step);
 

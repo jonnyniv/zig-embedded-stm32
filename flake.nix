@@ -1,37 +1,57 @@
 {
-  inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-  inputs.zig = {
-    url = "github:mitchellh/zig-overlay";
-    inputs.nixpkgs.follows = "nixpkgs";
+  description = "Basic zig flake";
+
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
+    zls-flake = {
+      url = "github:zigtools/zls?ref=0.17.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    zig2nix = {
+      url = "github:Cloudef/zig2nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
     {
       nixpkgs,
-      zig,
+      zls-flake,
+      zig2nix,
       ...
     }:
     let
       supportedSystems = [ "x86_64-linux" ];
-      forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
-      syspkgs = forAllSystems (system: nixpkgs.legacyPackages.${system});
-    in
-    {
-      formatter = forAllSystems (system: syspkgs.${system}.nixfmt-tree);
-      devShell = forAllSystems (
-        system:
+      forAllSystems =
+        f:
         let
-          pkgs = syspkgs.${system};
+          perSystem = nixpkgs.lib.genAttrs supportedSystems f;
+          firstSystem = perSystem.${builtins.head supportedSystems};
         in
-        pkgs.mkShell {
-          nativeBuildInputs = with pkgs; [
+        nixpkgs.lib.mapAttrs (
+          name: _: nixpkgs.lib.genAttrs supportedSystems (system: perSystem.${system}.${name})
+        ) firstSystem;
+    in
+    forAllSystems (
+      system:
+      let
+        pkgs = nixpkgs.legacyPackages.${system};
+        zls = zls-flake.packages.${system}.zls;
+        env = zig2nix.zig-env.${system} {
+          zig = zig2nix.packages.${system}.zig-0_17_0;
+          zls = zls;
+        };
+
+      in
+      {
+        formatter = pkgs.nixfmt-tree;
+        devShells.default = env.mkShell {
+          nativeBuildInputs = with env.pkgs; [
             picocom
             renode
-            zls
             gcc-arm-embedded
-            zig.outputs.packages.${system}.default
           ];
-        }
-      );
-    };
+        };
+      }
+    );
 }

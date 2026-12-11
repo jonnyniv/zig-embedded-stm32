@@ -35,8 +35,8 @@ pub fn RegisterRW(comptime Read: type, comptime Write: type) type {
             }
             var old_value = self.read();
             const info = @typeInfo(@TypeOf(new_value));
-            inline for (info.@"struct".fields) |field| {
-                @field(old_value, field.name) = @field(new_value, field.name);
+            inline for (info.@"struct".field_names) |field_name| {
+                @field(old_value, field_name) = @field(new_value, field_name);
             }
             self.write(old_value);
         }

@@ -28,7 +28,7 @@
 
     // Tracks the earliest Zig version that the package considers to be a
     // supported use case.
-    .minimum_zig_version = "0.15.2",
+    .minimum_zig_version = "0.17.0",
 
     // This field is optional.
     // Each dependency must either provide a `url` and `hash`, or a `path`.
@@ -36,6 +36,11 @@
     // Once all dependencies are fetched, `zig build` no longer requires
     // internet connectivity.
     .dependencies = .{
+        .svd4zig = .{
+            .url = "git+https://github.com/jonnyniv/svd4zig.git#2995bcf118ff80b490b3e14e989e035622431360",
+            .hash = "svd4zig-0.0.0-Wr2w8ivRAAAx69GDjJg8LHu4qvUBuMc0zTKfUI8Vzwms",
+            .lazy = true,
+        },
     },
     .paths = .{
         "build.zig",
